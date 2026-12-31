@@ -4,6 +4,8 @@
 
 **[Download Windows x64 v1.0.0 Stable](https://github.com/adrianckc/ArchiveIntake/releases/download/v1.0.0/ArchiveIntake-1.0.0-windows-x64.zip)** · [All release assets and checksums](https://github.com/adrianckc/ArchiveIntake/releases/tag/v1.0.0) · [繁體中文（香港）](README.zh-HK.md)
 
+[Watch the new 30-second demo](docs/promotion-demo-v100.mp4) | Actual offscreen v1.0.0 UI states, synthetic data, English on-screen captions (silent).
+
 Portable Windows desktop + Rust CLI (Windows/Linux). Offline; no account or cloud runtime. Ordinary ZIP32 only; Windows executable unsigned. Receive only into explicitly trusted private local folders.
 
 ![Actual v1.0.0 Windows synthetic preview: north ready, south missing, receiving disabled](docs/receiving-preview.png)
@@ -60,3 +62,6 @@ On Linux omit `.exe`; on Windows use `./scripts/build-gui.ps1`, `python tests/ui
 
 Original project code: MIT OR Apache-2.0 ([MIT](LICENSE-MIT), [Apache-2.0](LICENSE-APACHE)); [third-party notices](THIRD_PARTY_NOTICES.txt).
 
+## Help test the workflow
+
+Try the bundled fictional delivery profile first. If you have feedback, [open a GitHub issue](https://github.com/adrianckc/ArchiveIntake/issues/new) with the OS and app versions, expected versus actual behavior, and whether the receipt verified. Describe timing if useful. Please use only synthetic or sanitized fixtures; do not share real supplier archives, private names or paths, credentials, or confidential receipts. No external user pilot has yet been completed.

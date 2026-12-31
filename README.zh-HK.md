@@ -4,6 +4,8 @@
 
 **[下載 Windows x64 v1.0.0 Stable](https://github.com/adrianckc/ArchiveIntake/releases/download/v1.0.0/ArchiveIntake-1.0.0-windows-x64.zip)** · [版本檔案及校驗資料](https://github.com/adrianckc/ArchiveIntake/releases/tag/v1.0.0) · [English](README.md)
 
+[新版 30 秒英文示範影片](docs/promotion-demo-v100.mp4)｜正式 v1.0.0 原生畫面、合成測試資料、無聲英文字幕。
+
 本機 Windows Portable + Rust CLI（Windows/Linux），無須帳戶或雲端服務；只支援有上限的普通 ZIP32。Windows EXE 未簽署，只可收件至明確確認可信任嘅本機私人資料夾。
 
 ![本機 Windows 實際繁體中文介面](docs/windows-profile.zh-HK.png)
@@ -26,3 +28,7 @@
 
 
 Stable 係指上述有上限、本機交收流程；未簽署，未有一般用戶實際使用試驗，亦唔代表可在不可信共用資料夾安全解壓所有內容。
+
+## 歡迎試用及提供意見
+
+先試內置虛構的交收設定檔。歡迎[提交 GitHub Issue](https://github.com/adrianckc/ArchiveIntake/issues/new)，列出 OS／程式版本、預期及實際結果、收據是否驗證成功；如有幫助，可記錄該次操作時間。只提交合成或已清理的測試資料，切勿提供真實供應商檔案、私人名稱或路徑、憑證或機密收據。目前未完成獨立用戶試用。
