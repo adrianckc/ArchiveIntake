@@ -1,14 +1,24 @@
 # ArchiveIntake
 
-**Did every expected supplier deliver today's report, exactly once?** An offline Windows receiving desk and Rust CLI: check incoming ZIP packages against a saved delivery profile, resolve missing or duplicate reports, and explicitly receive only selected files into a new folder with verifiable local receipts.
+**The ZIP arrived. Did the report?** Check daily supplier or branch deliveries against a saved checklist before extracting them: missing supplier, duplicate report, wrong CSV date, selected-file receipt.
 
-**v1.0.0 Stable (ordinary ZIP receiving scope)** · [繁體中文（香港）](README.zh-HK.md) · [Profile guide](docs/PROFILES.md) · [Safety and boundaries](docs/SAFETY.md) · [Validation](docs/VALIDATION.md) · [Research](docs/RESEARCH.md)
+**[Download Windows x64 v1.0.0 Stable](https://github.com/adrianckc/ArchiveIntake/releases/download/v1.0.0/ArchiveIntake-1.0.0-windows-x64.zip)** · [All release assets and checksums](https://github.com/adrianckc/ArchiveIntake/releases/tag/v1.0.0) · [繁體中文（香港）](README.zh-HK.md)
 
-![Actual offscreen Windows form showing a complete example batch in zh-HK](docs/windows-profile.zh-HK.png)
+Portable Windows desktop + Rust CLI (Windows/Linux). Offline; no account or cloud runtime. Ordinary ZIP32 only; Windows executable unsigned. Receive only into explicitly trusted private local folders.
 
-[30-second synthetic workflow demo (repository)](https://github.com/adrianckc/ArchiveIntake/blob/main/docs/demo.mp4) · [Small window](docs/windows-preview.png) · [Missing supplier](docs/windows-blocked.png) · [Received and verified](docs/windows-received.png)
+![Actual v1.0.0 Windows synthetic preview: north ready, south missing, receiving disabled](docs/receiving-preview.png)
 
-The Windows portable ZIP deliberately excludes the video to remain lightweight.
+### Why not just unzip?
+
+Archive utilities are excellent for unpacking and testing archives. ArchiveIntake checks *what should have arrived*, not just what is inside the files. Each expected source and selected report must resolve before the batch can be received.
+
+- **Before writing:** missing or duplicate suppliers/report basenames, configured CSV/TSV header, rows and date.
+- **Receive:** explicitly confirm an unused destination; selected files only, source ZIPs preserved, local SHA-256 receipts and no-overwrite output.
+- **After receiving:** verify receipt, compare an explicitly selected previous receipt, or view a verified count-only private summary.
+
+[30-second actual synthetic workflow demo](https://github.com/adrianckc/ArchiveIntake/releases/download/v1.0.0/demo.mp4) · [Received and verified](docs/receiving-complete.png) · [Comparison with 7-Zip, PeaZip, PowerShell and PAD](docs/COMPARISON.md) · [Reproducible receiving workflow benchmark](docs/WORKFLOW-BENCHMARK.md)
+
+[Profile guide](docs/PROFILES.md) · [Safety and boundaries](docs/SAFETY.md) · [Validation](docs/VALIDATION.md) · [Research](docs/RESEARCH.md)
 
 ## Start in two minutes
 

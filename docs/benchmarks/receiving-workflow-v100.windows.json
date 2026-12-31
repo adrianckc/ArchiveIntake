@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "date_hkt": "2026-12-31",
+  "fixture_report_date": "2026-12-31",
+  "archive_intake_version": "archive-intake 1.0.0 Stable",
+  "cli_sha256": "e3d89f16c78ee14d918b2e9d2ea9f8434a43ab1415a9c61f946989dec2ac027e",
+  "platform": "Windows 11 AMD64",
+  "python": "3.14.0",
+  "powershell": {
+    "archive": "1.2.7",
+    "powershell": "7.7.0"
+  },
+  "fixture": {
+    "sources": 8,
+    "csv_rows_each": 1000,
+    "zip_members_each": 2,
+    "selected_files": 8,
+    "selected_bytes": 248160,
+    "compressed_bytes": 39384
+  },
+  "runs_per_engine": 5,
+  "result": "all measured runs selected exactly the expected reports; hashes matched",
+  "samples_ms": {
+    "archive_intake": [
+      {
+        "preview_ms": 27.419,
+        "receive_ms": 106.474,
+        "verify_and_oracle_ms": 68.374,
+        "total_ms": 202.267
+      },
+      {
+        "preview_ms": 24.4,
+        "receive_ms": 97.456,
+        "verify_and_oracle_ms": 66.544,
+        "total_ms": 188.399
+      },
+      {
+        "preview_ms": 23.489,
+        "receive_ms": 100.038,
+        "verify_and_oracle_ms": 68.328,
+        "total_ms": 191.855
+      },
+      {
+        "preview_ms": 24.414,
+        "receive_ms": 102.922,
+        "verify_and_oracle_ms": 64.984,
+        "total_ms": 192.321
+      },
+      {
+        "preview_ms": 23.25,
+        "receive_ms": 97.497,
+        "verify_and_oracle_ms": 66.736,
+        "total_ms": 187.484
+      }
+    ],
+    "powershell_custom": [
+      {
+        "preview_ms": 4.739,
+        "receive_ms": 629.751,
+        "verify_and_oracle_ms": 11.135,
+        "total_ms": 645.624
+      },
+      {
+        "preview_ms": 4.877,
+        "receive_ms": 609.276,
+        "verify_and_oracle_ms": 9.65,
+        "total_ms": 623.803
+      },
+      {
+        "preview_ms": 4.543,
+        "receive_ms": 604.708,
+        "verify_and_oracle_ms": 9.664,
+        "total_ms": 618.915
+      },
+      {
+        "preview_ms": 4.419,
+        "receive_ms": 588.262,
+        "verify_and_oracle_ms": 9.964,
+        "total_ms": 602.645
+      },
+      {
+        "preview_ms": 4.625,
+        "receive_ms": 591.515,
+        "verify_and_oracle_ms": 9.697,
+        "total_ms": 605.837
+      }
+    ]
+  },
+  "medians_ms": {
+    "archive_intake": {
+      "preview_ms": 24.4,
+      "receive_ms": 100.038,
+      "verify_and_oracle_ms": 66.736,
+      "total_ms": 191.855
+    },
+    "powershell_custom": {
+      "preview_ms": 4.625,
+      "receive_ms": 604.708,
+      "verify_and_oracle_ms": 9.697,
+      "total_ms": 618.915
+    }
+  },
+  "total_ranges_ms": {
+    "archive_intake": [
+      187.484,
+      202.267
+    ],
+    "powershell_custom": [
+      602.645,
+      645.624
+    ]
+  },
+  "archive_intake_safety_fixture_checks": {
+    "missing_whole_supplier": "pass",
+    "duplicate_supplier": "pass",
+    "stale_csv_with_correct_filename": "pass",
+    "duplicate_required_basename": "pass",
+    "changed_after_preview_refused": "pass",
+    "existing_destination_preserved": "pass",
+    "count_only_verified_summary": "pass",
+    "changed_output_detected": "pass",
+    "source_sha256_unchanged": "pass"
+  },
+  "boundary": "Warm synthetic data only. Includes process/module startup, read/write, custom verification and stage cleanup. PowerShell baseline has extra Python roster/CSV checks and basic receipt; no claim of equal security, general extraction throughput, user-time savings or product superiority. PowerShell was not given adversarial input."
+}

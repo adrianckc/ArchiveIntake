@@ -1,12 +1,16 @@
 # ArchiveIntake｜每日交收核對工作台
 
-供應商或分店每日各自交一份 ZIP。**邊間漏交？邊間交咗昨日數據？入面有新舊兩份報表？** ArchiveIntake 先按預期來源及報表日期核對，全部通過才收件到新資料夾；之後可以核對收據及原樣輸出的 SHA-256。
+**收到 ZIP，唔等於收到今次要用嘅報表。** 依照分店／供應商清單同報表日期先做核對，指出邊間漏交、邊份重複、邊份日期唔啱；全部通過先確認收件，並且可以核對輸出收據同 SHA-256。
 
-**v1.0.0 Stable（限普通 ZIP 交收範圍）** · [English](README.md) · [安全範圍](docs/SAFETY.md) · [Profile 設定](docs/PROFILES.md) · [驗收](docs/VALIDATION.md)
+**[下載 Windows x64 v1.0.0 Stable](https://github.com/adrianckc/ArchiveIntake/releases/download/v1.0.0/ArchiveIntake-1.0.0-windows-x64.zip)** · [版本檔案及校驗資料](https://github.com/adrianckc/ArchiveIntake/releases/tag/v1.0.0) · [English](README.md)
+
+本機 Windows Portable + Rust CLI（Windows/Linux），無須帳戶或雲端服務；只支援有上限的普通 ZIP32。Windows EXE 未簽署，只可收件至明確確認可信任嘅本機私人資料夾。
 
 ![本機 Windows 實際繁體中文介面](docs/windows-profile.zh-HK.png)
 
-[30 秒實際合成樣本示範](https://github.com/adrianckc/ArchiveIntake/blob/main/docs/demo.mp4)（無聲、無個人檔案；影片不放入 portable ZIP）
+[30 秒實際合成樣本示範](https://github.com/adrianckc/ArchiveIntake/releases/download/v1.0.0/demo.mp4) · [與 7-Zip、PeaZip、PowerShell 及 PAD 比較（英文）](docs/COMPARISON.md) · [可重做的合成收件流程比較（英文）](docs/WORKFLOW-BENCHMARK.md)
+
+[安全範圍](docs/SAFETY.md) · [Profile 設定](docs/PROFILES.md) · [驗收](docs/VALIDATION.md)
 
 ### 快速試用
 
