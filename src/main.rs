@@ -1,26 +1,29 @@
+mod check;
+mod intake;
+mod jsoncheck;
+mod origin;
+mod profile;
+mod receipt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File, OpenOptions};
-use std::io::{Cursor, Read, Write};
-use std::path::{Component, Path, PathBuf};
-use zip::{CompressionMethod, ZipArchive};
-
+use std::{
+    fs,
+    io::Read,
+    path::{Component, Path, PathBuf},
+};
 type R<T> = Result<T, String>;
-const MIB: usize = 1_048_576;
-const ARCHIVE: usize = 32 * MIB;
-const MEMBER: usize = 8 * MIB;
-const EXPAND: usize = 64 * MIB;
-const BATCH: usize = 128 * MIB;
-const HELP: &str = "ArchiveIntake 0.1.0 Preview | Offline ZIP receiving checklist
-  archive-intake preview --require report.csv [--require summary.pdf] [--json] -- a.zip b.zip
-  archive-intake receive --require report.csv --out NEW_FOLDER --confirm PREVIEW_TOKEN -- a.zip b.zip
-  archive-intake --help | --version
-
-Each required basename must occur exactly once in EACH archive. Add one --require per
-file to select. Safe extras are inventoried, not written. All archives must pass.
-Output uses numbered source folders and a receipt. Inputs are never overwritten.
-Codes: 0 ready/received; 2 invalid usage, IO or confirmation; 3 batch refused.";
+const MIB: usize = 1048576;
+const HELP: &str = "ArchiveIntake 0.4.0 Preview | Offline delivery receiving desk
+  archive-intake preview --require report.csv [--json] -- a.zip b.zip
+  archive-intake preview --profile delivery.json --date 2026-12-31 [--previous receipt.json]
+        [--map north PATH] [--map south PATH] [--json] -- [named.zip ...]
+  archive-intake receive (same options) --out NEW_FOLDER --confirm TOKEN -- [named.zip ...]
+  archive-intake verify --receipt receipt.json
+  archive-intake summary --receipt receipt.json
+Codes: 0 ready/received, 2 invalid usage, IO or confirmation, 3 refused.
+Exact basename rules, no implicit wildcard or actual sender authentication. Source
+role/date/profile and bytes bind preview. Original archives never overwritten.
+New destination published only after readback and completed receipts.";
 
 fn sha(b: &[u8]) -> String {
     Sha256::digest(b)
@@ -36,6 +39,7 @@ fn le32(b: &[u8], i: usize) -> usize {
 }
 // Before invoking the library: cap the central-directory bytes and count the actual
 // records, rather than relying on an attacker-controlled single entry-count field.
+#[cfg(test)]
 fn central_guard(b: &[u8]) -> R<()> {
     if b.len() < 22 {
         return Err("not an ordinary ZIP32 archive".into());
@@ -177,6 +181,7 @@ fn nested_magic(b: &[u8]) -> bool {
     .any(|p| b.starts_with(p))
         || b.get(257..262) == Some(b"ustar")
 }
+#[cfg(test)]
 fn expected_format(n: &str, data: &[u8]) -> bool {
     match ext(n).as_str() {
         "pdf" => data.starts_with(b"%PDF-"),
@@ -230,216 +235,20 @@ fn validate_fs_path(p: &Path, missing_last: bool) -> R<PathBuf> {
     }
     Ok(a)
 }
-struct Pick {
-    name: String,
-    bytes: Vec<u8>,
-}
-struct Archive {
-    row: Value,
-    picks: Vec<Pick>,
-}
-fn inspect(b: &[u8], need: &[String], budget: &mut usize) -> R<(Value, Vec<Pick>)> {
-    central_guard(b)?;
-    let mut zip = ZipArchive::new(Cursor::new(b)).map_err(|_| "invalid ZIP directory")?;
-    if zip.has_duplicate_names() {
-        return Err("duplicate member path".into());
+fn read_small(p: &Path, cap: usize) -> R<Vec<u8>> {
+    let p = validate_fs_path(p, false)?;
+    let f = intake::regular(&p)?;
+    if f.metadata().map_err(|e| e.to_string())?.len() > cap as u64 {
+        return Err("metadata file exceeds limit".into());
     }
-    zip.validate_header_consistency()
-        .map_err(|_| "inconsistent local/central headers or overlapping entries")?;
-    let mut records = Vec::new();
-    let mut picks = Vec::new();
-    let mut count = BTreeMap::new();
-    let mut names = BTreeSet::new();
-    let mut expanded = 0;
-    for i in 0..zip.len() {
-        let mut m = zip
-            .by_index(i)
-            .map_err(|_| "unreadable, encrypted or unsupported member")?;
-        let name = std::str::from_utf8(m.name_raw())
-            .map_err(|_| "only UTF-8 member names supported")?
-            .to_owned();
-        if m.name().map_err(|_| "ambiguous member name")?.as_ref() != name {
-            return Err("member name encoding is ambiguous".into());
-        }
-        let dir = m.is_dir();
-        let norm = name.strip_suffix('/').unwrap_or(&name);
-        if !norm.split('/').all(safe_component)
-            || name.len() > 480
-            || !names.insert(norm.to_ascii_lowercase())
-        {
-            return Err("unsafe or repeated member path".into());
-        }
-        let mode = m.unix_mode().unwrap_or(0) & 0o170000;
-        if m.is_symlink()
-            || m.external_attributes() & 0x400 != 0
-            || !matches!(mode, 0 | 0o040000 | 0o100000)
-            || m.encrypted()
-            || !matches!(
-                m.compression(),
-                CompressionMethod::Stored | CompressionMethod::Deflated
-            )
-        {
-            return Err("link, special, encrypted or unsupported entry".into());
-        }
-        let n = usize::try_from(m.size()).map_err(|_| "oversized member")?;
-        if n > MEMBER
-            || dir && n != 0
-            || m.size() > m.compressed_size().saturating_mul(200)
-            || expanded + n > EXPAND
-            || n > *budget
-        {
-            return Err("member, expansion ratio or batch quota exceeded".into());
-        }
-        if dir {
-            continue;
-        }
-        let base = norm.rsplit('/').next().ok_or("missing name")?;
-        if nested_name(base) {
-            return Err("nested archive/container not supported".into());
-        }
-        let mut data = Vec::new();
-        (&mut m)
-            .take((n + 1) as u64)
-            .read_to_end(&mut data)
-            .map_err(|_| "failed to verify ZIP data/CRC")?;
-        *budget -= n;
-        expanded += n;
-        if data.len() != n {
-            return Err("declared size mismatch".into());
-        }
-        if nested_magic(&data) {
-            return Err("nested archive/container signature".into());
-        }
-        let selected = need.iter().position(|x| x.eq_ignore_ascii_case(base));
-        let digest = sha(&data);
-        if let Some(idx) = selected {
-            if !expected_format(base, &data) {
-                return Err("selected file does not meet expected format".into());
-            }
-            *count.entry(idx).or_insert(0usize) += 1;
-            picks.push(Pick {
-                name: need[idx].clone(),
-                bytes: data,
-            });
-        }
-        records.push(json!({"path":name,"bytes":n,"sha256":digest,"selected":selected.is_some()}));
+    let mut b = Vec::new();
+    f.take((cap + 1) as u64)
+        .read_to_end(&mut b)
+        .map_err(|e| e.to_string())?;
+    if b.len() > cap {
+        return Err("metadata file exceeds limit".into());
     }
-    let missing: Vec<_> = need
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| !count.contains_key(i))
-        .map(|(_, n)| n)
-        .collect();
-    let ambiguous: Vec<_> = need
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| count.get(i).copied().unwrap_or(0) > 1)
-        .map(|(_, n)| n)
-        .collect();
-    Ok((
-        json!({"ready":missing.is_empty() && ambiguous.is_empty(),"missing":missing,"ambiguous":ambiguous,"members":records}),
-        picks,
-    ))
-}
-fn collect(paths: &[String], need: &[String]) -> (Vec<Archive>, String, bool) {
-    let mut out = Vec::new();
-    let mut input_budget = BATCH;
-    let mut output_budget = BATCH;
-    let mut seen = BTreeSet::new();
-    let mut ready = true;
-    for (i, s) in paths.iter().enumerate() {
-        let mut row = json!({"source_index":i+1,"source_name":Path::new(s).file_name().and_then(|n|n.to_str()).unwrap_or("(invalid)")});
-        let mut picks = Vec::new();
-        let result = (|| -> R<()> {
-            let p = validate_fs_path(Path::new(s), false)?;
-            if ext(s) != "zip" {
-                return Err("only ZIP inputs accepted".into());
-            }
-            let f = File::open(p).map_err(|e| e.to_string())?;
-            let meta = f.metadata().map_err(|e| e.to_string())?;
-            let cap = input_budget.min(ARCHIVE);
-            if !meta.is_file() || meta.len() > cap as u64 {
-                return Err("not a regular file or source exceeds quota".into());
-            }
-            let mut data = Vec::new();
-            f.take((cap + 1) as u64)
-                .read_to_end(&mut data)
-                .map_err(|e| e.to_string())?;
-            if data.len() > cap {
-                return Err("source exceeds quota".into());
-            }
-            input_budget -= data.len();
-            let id = sha(&data);
-            row["source_sha256"] = json!(id);
-            if !seen.insert(id) {
-                return Err("same source content supplied twice".into());
-            }
-            let (report, selected) = inspect(&data, need, &mut output_budget)?;
-            row["checklist"] = report;
-            picks = selected;
-            Ok(())
-        })();
-        if let Err(e) = result {
-            row["error"] = json!(e)
-        }
-        if row["checklist"]["ready"] != true {
-            ready = false;
-            picks.clear()
-        }
-        out.push(Archive { row, picks })
-    }
-    let rows: Vec<_> = out.iter().map(|a| &a.row).collect();
-    let token = sha(&serde_json::to_vec(
-        &json!({"version":env!("CARGO_PKG_VERSION"),"required":need,"sources":rows}),
-    )
-    .expect("json data"));
-    (out, token, ready)
-}
-fn newfile(path: &Path, data: &[u8]) -> R<()> {
-    let mut f = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| format!("cannot create output: {e}"))?;
-    f.write_all(data)
-        .and_then(|_| f.sync_all())
-        .map_err(|e| e.to_string())
-}
-fn receive(dest: &Path, items: &[Archive], report: &Value) -> R<()> {
-    let root = validate_fs_path(dest, true)?;
-    fs::create_dir(&root).map_err(|e| format!("new destination required; {e}"))?;
-    newfile(
-        &root.join("INCOMPLETE"),
-        b"Do not use partial output; see receipt.json for completed batches.",
-    )?;
-    let mut receipts = Vec::new();
-    for (i, src) in items.iter().enumerate() {
-        let dir_name = format!("source-{:03}", i + 1);
-        let dir = root.join(&dir_name);
-        fs::create_dir(&dir).map_err(|e| e.to_string())?;
-        let mut files = Vec::new();
-        for pick in &src.picks {
-            let p = dir.join(&pick.name);
-            newfile(&p, &pick.bytes)?;
-            let rb = fs::read(&p).map_err(|e| e.to_string())?;
-            if rb != pick.bytes {
-                return Err("output readback mismatch; INCOMPLETE retained".into());
-            }
-            files.push(json!({"output":format!("{dir_name}/{}",pick.name),"sha256":sha(&rb),"bytes":rb.len()}));
-        }
-        let receipt = json!({"source":src.row,"outputs":files});
-        newfile(
-            &dir.join("_archive-intake-receipt.json"),
-            &serde_json::to_vec_pretty(&receipt).unwrap(),
-        )?;
-        receipts.push(receipt);
-    }
-    newfile(
-        &root.join("receipt.json"),
-        &serde_json::to_vec_pretty(&json!({"schema":1,"preview":report,"sources":receipts}))
-            .unwrap(),
-    )?;
-    fs::remove_file(root.join("INCOMPLETE")).map_err(|e| e.to_string())
+    Ok(b)
 }
 fn run(args: Vec<String>) -> R<i32> {
     if args.is_empty() || args == ["--help"] || args == ["-h"] {
@@ -451,15 +260,33 @@ fn run(args: Vec<String>) -> R<i32> {
         return Ok(0);
     }
     let cmd = &args[0];
+    if matches!(cmd.as_str(), "verify" | "summary") {
+        if args.len() != 3 || args[1] != "--receipt" {
+            return Err("verify/summary requires --receipt PATH".into());
+        }
+        let p = Path::new(&args[2]);
+        let v = if cmd == "verify" {
+            receipt::verify(p)?
+        } else {
+            receipt::verify(p)?;
+            receipt::share(p)?
+        };
+        println!("{}", serde_json::to_string_pretty(&v).unwrap());
+        return Ok(0);
+    }
     if cmd != "preview" && cmd != "receive" {
-        return Err("expected preview or receive; try --help".into());
+        return Err("expected preview, receive, verify or summary".into());
     }
     let mut it = args[1..].iter();
-    let mut need = Vec::new();
-    let mut paths = Vec::new();
+    let mut need = vec![];
+    let mut paths = vec![];
+    let mut maps = vec![];
     let mut dest = None;
     let mut confirm = None;
     let mut machine = false;
+    let mut pp = None;
+    let mut date = None;
+    let mut previous = None;
     while let Some(s) = it.next() {
         match s.as_str() {
             "--" => {
@@ -471,7 +298,9 @@ fn run(args: Vec<String>) -> R<i32> {
                 if !safe_component(n)
                     || !supported(n)
                     || n.eq_ignore_ascii_case("_archive-intake-receipt.json")
-                    || need.iter().any(|x: &String| x.eq_ignore_ascii_case(n))
+                    || need
+                        .iter()
+                        .any(|x: &String| x.to_lowercase() == n.to_lowercase())
                 {
                     return Err("unsupported, reserved or repeated checklist basename".into());
                 }
@@ -481,31 +310,100 @@ fn run(args: Vec<String>) -> R<i32> {
             "--confirm" if confirm.is_none() => {
                 confirm = Some(it.next().ok_or("missing confirmation token")?)
             }
+            "--profile" if pp.is_none() => pp = Some(it.next().ok_or("missing profile")?),
+            "--date" if date.is_none() => date = Some(it.next().ok_or("missing date")?),
+            "--previous" if previous.is_none() => {
+                previous = Some(it.next().ok_or("missing receipt")?)
+            }
+            "--map" => {
+                let id = it.next().ok_or("missing role ID")?;
+                let p = it.next().ok_or("missing role ZIP path")?;
+                maps.push((id.clone(), p.clone()));
+            }
             "--json" => machine = true,
-            _ => return Err("unexpected argument; put ZIP paths after --".into()),
+            _ => return Err("unexpected argument; put automatic ZIP paths after --".into()),
         }
-    }
-    if need.is_empty() || need.len() > 32 || paths.is_empty() || paths.len() > 16 {
-        return Err("require 1–32 checklist names and 1–16 ZIP paths".into());
     }
     if cmd == "preview" && (dest.is_some() || confirm.is_some())
         || cmd == "receive" && (dest.is_none() || confirm.is_none())
     {
         return Err("preview writes nothing; receive requires --out and --confirm".into());
     }
-    let (items, token, ready) = collect(&paths, &need);
-    let rows: Vec<_> = items.iter().map(|x| &x.row).collect();
-    let report = json!({"schema":1,"ready":ready,"required":need,"sources":rows,"preview_token":if ready{Some(&token)}else{None}});
+    let profile = if let Some(p) = pp {
+        if !need.is_empty() {
+            return Err("cannot mix --profile and --require".into());
+        }
+        if paths.len() + maps.len() > 64 {
+            return Err("profile input quota: maximum 64 ZIPs".into());
+        }
+        Some(profile::load(
+            Path::new(p),
+            date.ok_or("profile requires explicit date")?,
+        )?)
+    } else {
+        if need.is_empty()
+            || need.len() > 32
+            || paths.is_empty()
+            || paths.len() > 16
+            || !maps.is_empty()
+            || date.is_some()
+        {
+            return Err(
+                "require 1–32 checklist names and 1–16 ZIP paths; profiles use --profile/--date"
+                    .into(),
+            );
+        }
+        None
+    };
+    let rules = profile::legacy(&need);
+    let (assign, issues, roster_ok) = if let Some(p) = &profile {
+        profile::assign(p, &maps, &paths)
+    } else {
+        (
+            paths
+                .iter()
+                .map(|p| profile::Assignment {
+                    path: p.clone(),
+                    role: None,
+                })
+                .collect(),
+            vec![],
+            true,
+        )
+    };
+    let (mut items, integrity) = intake::collect(&assign, profile.as_ref(), &rules);
+    let mut ready = integrity && roster_ok;
+    let rows: Vec<_> = items.iter().map(|a| &a.row).collect();
+    let mut report = json!({"schema":2,"ready":ready,"required":need,"sources":rows,"roster_issues":issues,"tool_version":env!("CARGO_PKG_VERSION")});
+    if let Some(p) = &profile {
+        report["profile"] = json!({"name":p.name,"sha256":p.digest,"date":p.date,"expected_roles":p.roles.iter().map(|r|&r.id).collect::<Vec<_>>()})
+    }
+    if let Some(p) = previous {
+        let (prev, d) = receipt::load(Path::new(p))?;
+        if ready {
+            let current = json!({"preview":report});
+            report["comparison"] = receipt::compare(&prev, &current)?;
+            report["previous_receipt_sha256"] = json!(d);
+        }
+    }
+    // Forecast token binds all meaningful choices and metadata, not a signature.
+    ready = ready && report["ready"] == true;
+    let token = sha(&serde_json::to_vec(&report).unwrap());
+    report["preview_token"] = if ready { json!(token) } else { Value::Null };
     if cmd == "preview" || !ready {
         if machine {
             println!("{}", serde_json::to_string_pretty(&report).unwrap())
         } else {
+            for issue in report["roster_issues"].as_array().into_iter().flatten() {
+                println!("ROSTER {}", issue)
+            }
             for a in &items {
                 let r = &a.row;
                 println!(
-                    "[{}] {}: {}",
+                    "[{}] {} {}: {}",
                     r["source_index"],
                     r["source_name"],
+                    r["role"].as_str().unwrap_or(""),
                     if r["checklist"]["ready"] == true {
                         "READY"
                     } else {
@@ -521,7 +419,7 @@ fn run(args: Vec<String>) -> R<i32> {
                         println!("    select {} ({} bytes)", m["path"], m["bytes"])
                     }
                 }
-                for k in ["missing", "ambiguous"] {
+                for k in ["missing", "ambiguous", "optional_absent"] {
                     if r["checklist"][k].as_array().is_some_and(|v| !v.is_empty()) {
                         println!("    {k}: {}", r["checklist"][k])
                     }
@@ -529,7 +427,7 @@ fn run(args: Vec<String>) -> R<i32> {
             }
             if ready {
                 println!(
-                    "Preview token: {token}\nNothing written. To receive, repeat checklist and inputs with receive --out NEW --confirm TOKEN."
+                    "Preview token: {token}\nNothing written. Repeat checklist, inputs and receipt options with receive --out NEW --confirm TOKEN."
                 )
             } else {
                 println!("Batch blocked. Nothing written. Use --json for details.")
@@ -540,9 +438,9 @@ fn run(args: Vec<String>) -> R<i32> {
     if confirm.map(String::as_str) != Some(&token) {
         return Err("confirmation does not match this batch; preview again".into());
     }
-    receive(
+    intake::receive(
         Path::new(dest.ok_or("missing destination")?),
-        &items,
+        &mut items,
         &report,
     )?;
     if machine {
@@ -552,7 +450,7 @@ fn run(args: Vec<String>) -> R<i32> {
         )
     } else {
         println!(
-            "Received {} source(s); per-source receipts and receipt.json written.",
+            "Received {} source(s); verified new destination and receipt.",
             items.len()
         )
     }
@@ -567,13 +465,14 @@ fn main() {
         })
         .collect();
     match args.and_then(run) {
-        Ok(code) => std::process::exit(code),
+        Ok(c) => std::process::exit(c),
         Err(e) => {
             eprintln!("ArchiveIntake: {e}");
             std::process::exit(2)
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

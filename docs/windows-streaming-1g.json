@@ -1,0 +1,25 @@
+{
+  "fixture_bytes_expanded": 1073741824,
+  "input_bytes": 1072079336,
+  "fixture_generation_s": 11.835,
+  "platform": "Windows-11-10.0.26300-SP0",
+  "seed": 20261231,
+  "runs": {
+    "preview": {
+      "elapsed_s": 4.043,
+      "peak_working_set_mib": 4.84,
+      "peak_sampled_private_mib": 1.13
+    },
+    "receive": {
+      "elapsed_s": 10.732,
+      "peak_working_set_mib": 4.96,
+      "peak_sampled_private_mib": 1.22
+    },
+    "verify": {
+      "elapsed_s": 0.648,
+      "peak_working_set_mib": 4.5,
+      "peak_sampled_private_mib": 0.82
+    }
+  },
+  "independent_output_hashes_verified": 16
+}

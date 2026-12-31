@@ -1,18 +1,20 @@
-# ArchiveIntake｜批量 ZIP 收件核對
+# ArchiveIntake｜每日交收核對工作台
 
-供應商各自交一個 ZIP，每個都應該有一份 `report.csv`。**邊個漏交？邊個同時放咗新舊兩份？** ArchiveIntake 先逐個 ZIP 對清單，全部合格先可以將指定檔案收落一個新資料夾。原件不變，收據列明每份檔案來自邊個 ZIP、入面邊條路徑。
+供應商或分店每日各自交一份 ZIP。**邊間漏交？邊間交咗昨日數據？入面有新舊兩份報表？** ArchiveIntake 先按預期來源及報表日期核對，全部通過才收件到新資料夾；之後可以核對收據及原樣輸出的 SHA-256。
 
-**v0.1.0 Preview**。Windows 有原生桌面介面，另有 Rust CLI；全程本機運行。今版桌面介面為英文。[English](README.md)｜[範圍及限制](docs/SAFETY.md)｜[測試證據](docs/VALIDATION.md)
+**v0.4.0 Preview** · [English](README.md) · [安全範圍](docs/SAFETY.md) · [Profile 設定](docs/PROFILES.md) · [驗收](docs/VALIDATION.md)
 
-### 跟樣本試一次
+![本機 Windows 實際繁體中文介面](docs/windows-profile.zh-HK.png)
 
-1. 解開 portable ZIP，保留兩個 EXE 喺同一資料夾，開 `ArchiveIntake-Desktop.exe`。毋須管理員權限；此版未簽署，不要繞過公司裝置政策。
-2. 保留必須檔名 `report.csv`，在 **Add ZIP files** 揀樣本 `examples/fixtures/north.zip` 同 `south.zip`，按 **Preview batch**。即使報表喺子資料夾都搵到。
-3. 加 `missing.zip` 再預覽，會見到漏檔；加 `duplicate.zip` 會見到兩個同名候選。未通過唔會寫出任何檔案。
-4. 清單只留 north 同 south，再預覽。核對入面嘅路徑，揀 **Receive in a new folder**，填一個未存在嘅本機資料夾，再確認。每個來源獨立一個子資料夾，同名報表唔會互相覆蓋。
-5. 睇 `receipt.json`，核對來源、檔名及 SHA-256。收據含檔名、內部路徑、雜湊，唔好當成匿名摘要外傳。如果見到 `INCOMPLETE`，就算部分檔案已經存在，都唔好用作完整交收。
+### 快速試用
 
-必須檔名每行一個，要喺**每個** ZIP 入面啱啱好出現一次。英文大小寫視為相同；中文可用。唔收密碼 ZIP、巢狀封裝、捷徑、重複或有異常路徑嘅項目。今版只收指定文字報表、PDF、PNG、JPEG，唔支援 Office 文件或通配符。呢個係收件核對工具，唔係防毒、內容審核或高速通用解壓器。
+1. 解開 Windows x64 portable ZIP，保留兩個 EXE 在同一資料夾，執行 `ArchiveIntake-Desktop.exe`。無需管理員權限；未簽署，唔好繞過裝置政策。
+2. 按「開啟清單」選 `examples/delivery-profile.json`，日期設 2026-12-31。
+3. 加入 `examples/profile-fixtures` 內兩份 ZIP 再預覽。試下只留 north ZIP，工具會指出 south 漏交。兩份都通過先可以確認收件。
+4. 揀一個未存在的新資料夾，確認收件。用「核對收據」檢查有否遺失或被改動的檔案；「私隱摘要」只顯示統計數字，唔包括路徑、檔名及雜湊。
+5. 「新建／編輯清單」可以另存本機 JSON。簡易模式維持舊版功能，只檢查已提供 ZIP，不能發現整份來源漏交。
 
-CLI 完整指令見 [英文版](README.md#cli)。正常流程係 `preview` → 人手核對 → 用同一批參數及預覽 token 行 `receive`。研究同實測未證明有市場首創或者一般效能優勢。
+支援 EN／繁體中文介面、手動指定來源、檔名日期模板、選填／必須文件、CSV/TSV 欄名和行數，以及可指定日期欄位核對。內容公式提示只係提示，資料不會因此被清理。工具不會開啟輸出文件、上傳資料或修改原件。收件經過暫存、核對，最後用不覆蓋方式交付。如果中斷，`.archive-intake-stage-…` 資料夾並非完成收件，應先核對，工具不會自動刪除。
+
+只支援有上限的普通 ZIP32，非通用壓縮工具、防毒軟件、寄件者身份驗證或內容清理工具。完整 CLI 指令及限制見 [英文版](README.md)。
 

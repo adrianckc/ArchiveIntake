@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "Daily branch delivery",
+  "roles": [
+    {
+      "id": "north",
+      "archive": "north-{date}.zip",
+      "files": [
+        {
+          "name": "report-{date}.csv",
+          "header": [
+            "day",
+            "total"
+          ],
+          "min_rows": 1,
+          "date_column": "day"
+        },
+        {
+          "name": "notes.txt",
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "south",
+      "archive": "south-{date}.zip",
+      "files": [
+        {
+          "name": "report-{date}.csv",
+          "header": [
+            "day",
+            "total"
+          ],
+          "min_rows": 1,
+          "date_column": "day"
+        }
+      ]
+    }
+  ]
+}
