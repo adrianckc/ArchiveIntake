@@ -22,7 +22,7 @@ fn digest(s: &Value) -> R<&str> {
 pub fn load(p: &Path) -> R<(Value, String)> {
     let b = read_small(p, MAX_RECEIPT)?;
     let v: Value = crate::jsoncheck::parse(&b)?;
-    if v["schema"] != 1 && v["schema"] != 2 {
+    if v["schema"] != 1 && v["schema"] != 2 && v["schema"] != 3 {
         return Err("unsupported receipt schema".into());
     }
     if v["preview"]["ready"] != true {
@@ -87,7 +87,7 @@ pub fn verify(p: &Path) -> R<Value> {
     if root
         .file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with(".archive-intake-stage-"))
+        .is_some_and(crate::stage::reserved)
         || fs::symlink_metadata(root.join("INCOMPLETE")).is_ok()
     {
         return Err("uncommitted or incomplete receipt".into());
@@ -99,6 +99,14 @@ pub fn verify(p: &Path) -> R<Value> {
         return Err("source count mismatch".into());
     }
     let mut root_names = BTreeSet::from(["receipt.json".to_string()]);
+    if rec["schema"] == 3 {
+        let t = crate::jsoncheck::parse(&read_small(&root.join(crate::stage::TX), 4096)?)?;
+        crate::stage::validate_transaction(&t)?;
+        if rec["transaction"] != t {
+            return Err("transaction record mismatch".into());
+        }
+        root_names.insert(crate::stage::TX.into());
+    }
     let mut budget = intake::HUGE;
     let mut output_count = 0;
     for (i, s) in sources.iter().enumerate() {
@@ -163,12 +171,20 @@ pub fn verify(p: &Path) -> R<Value> {
             if intake::fingerprint(&dest, n)? != (n, dh.to_ascii_lowercase()) {
                 return Err("received file size or digest mismatch".into());
             }
-            if rec["schema"] == 2 && cfg!(windows) {
-                let z = s["source"]["windows_zone_id"]
-                    .as_u64()
-                    .filter(|z| *z <= 4)
-                    .map(|z| z as u8);
-                if origin::read(&dest)? != z {
+            if rec["schema"] == 2 || rec["schema"] == 3 {
+                let v = s["source"]
+                    .get("windows_zone_id")
+                    .ok_or("origin mark record missing")?;
+                let z = if v.is_null() {
+                    None
+                } else {
+                    Some(
+                        v.as_u64()
+                            .filter(|z| *z <= 4)
+                            .ok_or("invalid origin mark record")? as u8,
+                    )
+                };
+                if cfg!(windows) && origin::read(&dest)? != z {
                     return Err("received origin mark mismatch".into());
                 }
             }
@@ -186,7 +202,7 @@ pub fn verify(p: &Path) -> R<Value> {
         return Err("unexpected or missing file in batch folder".into());
     }
     Ok(
-        json!({"verified":true,"schema":rec["schema"],"source_count":sources.len(),"output_count":output_count,"receipt_sha256":receipt_sha,"windows_origin_checked":cfg!(windows)&&rec["schema"]==2,"scope":"local receipt and bytes internally agree; no sender authenticity or independent trusted signature"}),
+        json!({"verified":true,"schema":rec["schema"],"source_count":sources.len(),"output_count":output_count,"receipt_sha256":receipt_sha,"windows_origin_checked":cfg!(windows)&&(rec["schema"]==2||rec["schema"]==3),"scope":"local receipt and bytes internally agree; no sender authenticity or independent trusted signature"}),
     )
 }
 fn listing(p: &Path) -> R<BTreeSet<String>> {

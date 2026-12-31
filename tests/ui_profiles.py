@@ -4,7 +4,7 @@ exe=pathlib.Path(sys.argv[1]).resolve();root=pathlib.Path(__file__).resolve().pa
 with tempfile.TemporaryDirectory() as d:
  p=pathlib.Path(d); subprocess.check_call([sys.executable,str(root/"examples"/"make_profile_demo.py"),str(p)])
  cfg=root/"examples"/"delivery-profile.json";a=p/"north-2026-12-31.zip";b=p/"south-2026-12-31.zip";out=p/"new output"
- run=subprocess.run([str(exe),"--ui-profile-smoke",str(cfg),str(a),str(b),str(out)],capture_output=True,timeout=30)
+ run=subprocess.run([str(exe),"--ui-profile-smoke",str(cfg),str(a),str(b),str(out),"--test-trusted-private-parent"],capture_output=True,timeout=30)
  assert run.returncode==0,(run.returncode,run.stdout,run.stderr)
  receipt=json.loads((out/"receipt.json").read_text(encoding="utf8"))
  assert [s["source"]["role"] for s in receipt["sources"]]==["north","south"]

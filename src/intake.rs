@@ -523,7 +523,7 @@ pub fn receive(dest: &Path, items: &mut [Archive], report: &Value) -> R<()> {
     if target
         .file_name()
         .and_then(|n| n.to_str())
-        .is_none_or(|n| n.starts_with(".archive-intake-stage-"))
+        .is_none_or(crate::stage::reserved)
     {
         return Err("reserved destination".into());
     }
@@ -531,9 +531,27 @@ pub fn receive(dest: &Path, items: &mut [Archive], report: &Value) -> R<()> {
         return Err("new destination required".into());
     }
     let base = target.parent().ok_or("destination requires parent")?;
+    if base.parent().is_none() {
+        return Err("receiving parent must be a trusted private non-root local directory".into());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        unsafe extern "C" {
+            fn geteuid() -> u32;
+        }
+        let m = fs::symlink_metadata(base).map_err(|e| e.to_string())?;
+        if !m.is_dir() || m.uid() != unsafe { geteuid() } || m.mode() & 0o022 != 0 {
+            return Err(
+                "receiving parent must be owned by this Linux user and not group/world writable"
+                    .into(),
+            );
+        }
+    }
     let _parent_locks = lock_path_dirs(base)?;
     let stage = base.join(format!(
-        ".archive-intake-stage-{}-{}",
+        "{}{}-{}",
+        crate::stage::PREFIX,
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -541,12 +559,27 @@ pub fn receive(dest: &Path, items: &mut [Archive], report: &Value) -> R<()> {
             .as_nanos()
     ));
     validate_fs_path(&stage, true)?;
-    fs::create_dir(&stage).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    let builder = {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut b = fs::DirBuilder::new();
+        b.mode(0o700);
+        b
+    };
+    #[cfg(not(unix))]
+    let builder = fs::DirBuilder::new();
+    builder.create(&stage).map_err(|e| e.to_string())?;
+    let tx = json!({"schema":1,"stage_id":stage.file_name().and_then(|n|n.to_str()).ok_or("invalid stage name")?,"destination_basename":target.file_name().and_then(|n|n.to_str()).ok_or("invalid destination")?,"private_parent_acknowledged":true});
+    crate::stage::validate_transaction(&tx)?;
     let r = (|| -> R<()> {
         let stage_locks = lock_path_dirs(&stage)?;
         write_new(
             &stage.join("INCOMPLETE"),
             b"Uncommitted batch. Do not use these files.",
+        )?;
+        write_new(
+            &stage.join(crate::stage::TX),
+            &serde_json::to_vec_pretty(&tx).unwrap(),
         )?;
         let mut receipts = vec![];
         for (i, src) in items.iter_mut().enumerate() {
@@ -595,7 +628,7 @@ pub fn receive(dest: &Path, items: &mut [Archive], report: &Value) -> R<()> {
             )?;
             receipts.push(rec);
         }
-        write_new(&stage.join("receipt.json"),&serde_json::to_vec_pretty(&json!({"schema":2,"tool_version":env!("CARGO_PKG_VERSION"),"preview":report,"sources":receipts})).unwrap())?;
+        write_new(&stage.join("receipt.json"),&serde_json::to_vec_pretty(&json!({"schema":3,"tool_version":env!("CARGO_PKG_VERSION"),"transaction":tx,"preview":report,"sources":receipts})).unwrap())?;
         validate_fs_path(&stage, false)?;
         validate_fs_path(&target, true)?;
         fs::remove_file(stage.join("INCOMPLETE")).map_err(|e| e.to_string())?;

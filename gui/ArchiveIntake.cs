@@ -16,11 +16,11 @@ class Window : Form
     readonly ListBox archives=new ListBox();
     readonly ListView matrix=new ListView();
     readonly Label title=new Label(), intro=new Label(), modeText=new Label(), dateLabel=new Label(), profileInfo=new Label(), previousInfo=new Label(), requiredLabel=new Label(), mapLabel=new Label(), status=new Label();
-    readonly Button pick=new Button(), clear=new Button(), chooseProfile=new Button(), editProfile=new Button(), legacy=new Button(), previousButton=new Button(), clearHistory=new Button(), map=new Button(), unmap=new Button(), preview=new Button(), receive=new Button(), cancel=new Button(), verify=new Button(), summary=new Button(), language=new Button();
+    readonly Button pick=new Button(), clear=new Button(), chooseProfile=new Button(), editProfile=new Button(), legacy=new Button(), previousButton=new Button(), clearHistory=new Button(), map=new Button(), unmap=new Button(), preview=new Button(), receive=new Button(), cancel=new Button(), verify=new Button(), summary=new Button(), language=new Button(), theme=new Button(), stages=new Button(), detailsButton=new Button();
     readonly DateTimePicker date=new DateTimePicker();
     readonly Dictionary<string,string> mapping=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
     readonly string engine=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"archive-intake.exe");
-    string token,profile,prior; bool busy,zh; Process running;
+    string token,profile,prior,lastDestination; bool busy,zh,dark; volatile bool cancelRequested; volatile Process running;
     public bool Offscreen;
     string T(string en,string hk){return zh?hk:en;}
     protected override bool ShowWithoutActivation{get{return Offscreen;}}
@@ -33,12 +33,12 @@ class Window : Form
         AutoScaleMode=AutoScaleMode.Dpi; AutoScroll=true; MinimumSize=new Size(720,620); Size=new Size(960,810);
         var shell=new TableLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,Padding=new Padding(16),ColumnCount=1,RowCount=11};
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        foreach(float n in new float[]{34,28,38,30,72,39,87,40,0,45,45})
-            shell.RowStyles.Add(n==0?new RowStyle(SizeType.Percent,100):new RowStyle(SizeType.Absolute,n));
+        foreach(float n in new float[]{-1,28,-1,30,72,-1,87,-1,0,45,-1})
+            shell.RowStyles.Add(n==0?new RowStyle(SizeType.Percent,100):n<0?new RowStyle(SizeType.AutoSize):new RowStyle(SizeType.Absolute,n));
         Controls.Add(shell);
-        title.Font=new Font("Segoe UI",18,FontStyle.Bold);title.AutoSize=true;shell.Controls.Add(Row(title,language),0,0);
+        title.Font=new Font("Segoe UI",18,FontStyle.Bold);title.AutoSize=true;shell.Controls.Add(Row(title,language,theme),0,0);
         intro.AutoSize=true;shell.Controls.Add(intro,0,1);
-        var allButtons=new[]{pick,clear,chooseProfile,editProfile,legacy,previousButton,clearHistory,map,unmap,preview,receive,cancel,verify,summary,language};
+        var allButtons=new[]{pick,clear,chooseProfile,editProfile,legacy,previousButton,clearHistory,map,unmap,preview,receive,cancel,verify,summary,language,theme,stages,detailsButton};
         foreach(var b in allButtons){b.AutoSize=true;b.MinimumSize=new Size(40,30);}
         date.Format=DateTimePickerFormat.Custom;date.CustomFormat="yyyy-MM-dd";date.Width=125;date.Value=DateTime.Now.Date;
         shell.Controls.Add(Row(chooseProfile,editProfile,legacy,dateLabel,date),0,2);
@@ -51,9 +51,12 @@ class Window : Form
         previousInfo.AutoSize=true;
         shell.Controls.Add(Row(preview,cancel,previousButton,clearHistory,previousInfo),0,7);
         matrix.View=View.Details;matrix.FullRowSelect=true;matrix.GridLines=true;matrix.Dock=DockStyle.Fill;matrix.AccessibleName="Preview results";
-        matrix.Columns.Add("",290);matrix.Columns.Add("",145);matrix.Columns.Add("",400);shell.Controls.Add(matrix,0,8);
+        matrix.Columns.Add("",290);matrix.Columns.Add("",145);matrix.Columns.Add("",400);matrix.MinimumSize=new Size(0,150);shell.Controls.Add(matrix,0,8);
+        matrix.DrawColumnHeader+=(s,e)=>{if(!dark){e.DrawDefault=true;return;}using(var brush=new SolidBrush(Color.FromArgb(48,59,74)))e.Graphics.FillRectangle(brush,e.Bounds);var r=Rectangle.Inflate(e.Bounds,-6,0);TextRenderer.DrawText(e.Graphics,e.Header.Text,matrix.Font,r,Color.FromArgb(236,241,247),TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);};
+        matrix.DrawItem+=(s,e)=>{if(matrix.View!=View.Details)e.DrawDefault=true;};
+        matrix.DrawSubItem+=(s,e)=>{if(!dark){e.DrawDefault=true;return;}Color back=e.Item.Selected?Color.FromArgb(66,88,117):e.ItemIndex%2==0?Color.FromArgb(36,44,55):Color.FromArgb(41,49,61);using(var brush=new SolidBrush(back))e.Graphics.FillRectangle(brush,e.Bounds);var r=Rectangle.Inflate(e.Bounds,-5,0);Color text=Color.FromArgb(235,241,248);if(e.ColumnIndex==1)text=ResultColor(e.SubItem.Text,true);TextRenderer.DrawText(e.Graphics,e.SubItem.Text,matrix.Font,r,text,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);using(var line=new Pen(Color.FromArgb(63,77,94)))e.Graphics.DrawLine(line,e.Bounds.Left,e.Bounds.Bottom-1,e.Bounds.Right,e.Bounds.Bottom-1);};
         status.Dock=DockStyle.Fill;status.AutoEllipsis=true;status.AccessibleName="Workflow status";shell.Controls.Add(status,0,9);
-        shell.Controls.Add(Row(receive,verify,summary),0,10);
+        shell.Controls.Add(Row(receive,verify,summary,stages,detailsButton),0,10);
         pick.Click+=(s,e)=>{using(var d=new OpenFileDialog{Filter="ZIP archives (*.zip)|*.zip",Multiselect=true}){if(d.ShowDialog(this)==DialogResult.OK)AddFiles(d.FileNames);}};
         archives.DragEnter+=(s,e)=>{if(!busy&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
         archives.DragDrop+=(s,e)=>{if(!busy&&e.Data.GetDataPresent(DataFormats.FileDrop))AddFiles((string[])e.Data.GetData(DataFormats.FileDrop));};
@@ -69,19 +72,26 @@ class Window : Form
         required.TextChanged+=(s,e)=>InvalidatePreview();
         date.ValueChanged+=(s,e)=>InvalidatePreview();
         language.Click+=(s,e)=>{zh=!zh;RefreshMode();InvalidatePreview();};
+        theme.Click+=(s,e)=>{dark=!dark;ApplyTheme();RefreshMode();};
         preview.Click+=async(s,e)=>await Preview();
-        cancel.Click+=(s,e)=>{var p=running;if(p!=null){try{if(!p.HasExited)p.Kill();}catch{}status.Text=T("Stopping… If receipt was interrupted, its private stage is not final.","正在停止… 中斷的暫存收件並非完成。");}};
+        cancel.Click+=(s,e)=>{cancelRequested=true;var p=running;if(p!=null){try{if(!p.HasExited)p.Kill();}catch{}}status.Text=T("Stopping… Verify any existing destination before retrying.","正在停止… 如已存在輸出資料夾，先核對再重試。");};
         receive.Click+=async(s,e)=>{using(var d=new SaveFileDialog{Title=T("Name a NEW destination folder","輸入未存在的新資料夾名稱"),Filter="New folder|*.*",FileName="Received batch",AddExtension=false,CheckFileExists=false,OverwritePrompt=false}){
             if(d.ShowDialog(this)!=DialogResult.OK)return;
             if(File.Exists(d.FileName)||Directory.Exists(d.FileName)){MessageBox.Show(this,T("Pick a new name; nothing written.","請揀新名稱；未寫入檔案。"));return;}
-            if(MessageBox.Show(this,T("Receive selected files to:\n","確認將已揀選檔案收至：\n")+d.FileName,T("Confirm receipt","確認收件"),MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
+            if(MessageBox.Show(this,T("Receive selected files into:\n","將已揀選檔案收至：\n")+d.FileName+
+              T("\n\nI confirm the destination parent is a trusted PRIVATE LOCAL folder, not writable by untrusted accounts or processes. No overwrite; interrupted stages require review.\nProceed?",
+                "\n\n我確認上一級係可信任嘅本機私人資料夾，非可信帳戶或程式不可寫入。不會覆蓋；中斷暫存需要核對。\n繼續？"),
+              T("Confirm private receiving parent","確認私人收件資料夾"),MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             await Receive(d.FileName);
         }};
         verify.Click+=async(s,e)=>await ReceiptAction("verify");
         summary.Click+=async(s,e)=>await ReceiptAction("summary");
+        stages.Click+=async(s,e)=>await StageAction();
+        detailsButton.Click+=(s,e)=>ShowText(T("Current status","目前狀態"),status.Text);
+        matrix.DoubleClick+=(s,e)=>{if(matrix.SelectedItems.Count>0)ShowText(T("Selected result","選取結果"),String.Join("\r\n",matrix.SelectedItems[0].SubItems.Cast<ListViewItem.ListViewSubItem>().Select(x=>x.Text)));};
         FormClosing+=(s,e)=>{if(busy){e.Cancel=true;status.Text=T("Cancel the active operation first.","請先停止現有工作。");}};
         KeyPreview=true;KeyDown+=(s,e)=>{if(e.Control&&e.KeyCode==Keys.O&&!busy){pick.PerformClick();e.SuppressKeyPress=true;}else if(e.KeyCode==Keys.F5&&preview.Enabled){preview.PerformClick();e.SuppressKeyPress=true;}else if(e.KeyCode==Keys.Escape&&cancel.Enabled){cancel.PerformClick();e.SuppressKeyPress=true;}};
-        RefreshMode();SetBusy(false);
+        RefreshMode();ApplyTheme();SetBusy(false);
     }
     class ArchiveEntry{
         public readonly string Path;readonly Dictionary<string,string> roles;
@@ -95,12 +105,12 @@ class Window : Form
     void SetProfile(string p){profile=p;prior=null;mapping.Clear();for(int i=0;i<archives.Items.Count;i++)archives.Items[i]=archives.Items[i];RefreshMode();InvalidatePreview();}
     void RefreshMode(){
         Text=T("ArchiveIntake • Delivery receiving desk","ArchiveIntake • 交收核對工作台");title.Text="ArchiveIntake";intro.Text=T("Preview expected suppliers and files before receiving. Offline; no sender authentication.","收件前核對預期來源及文件。本機運行；並非寄件者身分驗證。");
-        language.Text=zh?"English":"繁體中文";chooseProfile.Text=T("&Open profile…","開啟清單(&O)…");editProfile.Text=T("New/edit profile…","新建／編輯清單…");legacy.Text=T("Simple checklist","簡易清單");dateLabel.Text=T("Report date","報表日期");
+        language.Text=zh?"English":"繁體中文";theme.Text=dark?T("Light mode","淺色模式"):T("Dark mode","深色模式");chooseProfile.Text=T("&Open profile…","開啟清單(&O)…");editProfile.Text=T("New/edit profile…","新建／編輯清單…");legacy.Text=T("Simple checklist","簡易清單");dateLabel.Text=T("Report date","報表日期");
         requiredLabel.Text=T("Required basenames in EVERY ZIP (simple mode)","每個 ZIP 都要有嘅檔名（簡易模式）");
         profileInfo.Text=profile==null?T("Simple mode: checks supplied ZIPs only. No expected-source roster.","簡易模式：只核對已選 ZIP，不會檢查有否來源漏交。"):T("Profile: ","收件清單：")+Path.GetFileName(profile)+T("  |  exact role/date checks","  |  核對來源及日期");
         pick.Text=T("&Add ZIPs…","加入 ZIP (&A)…");clear.Text=T("Clear","清空");mapLabel.Text=T("Role ID","來源 ID");map.Text=T("Assign selected","指定來源");unmap.Text=T("Auto match","自動配對");
         previousButton.Text=T("Prior receipt…","舊收據…");clearHistory.Text=T("Clear prior","清除舊收據");previousInfo.Text=prior==null?T("Optional history","選填歷史收據"):Path.GetFileName(prior)+T(" (selected)","（已選）");
-        preview.Text=T("&Preview (F5)","預覽 (&P, F5)");receive.Text=T("&Receive into new folder…","收件到新資料夾 (&R)…");cancel.Text=T("Cancel (Esc)","停止 (Esc)");verify.Text=T("Verify receipt…","核對收據…");summary.Text=T("Private summary…","私隱摘要…");
+        preview.Text=T("&Preview (F5)","預覽 (&P, F5)");receive.Text=T("&Receive into new folder…","收件到新資料夾 (&R)…");cancel.Text=T("Cancel (Esc)","停止 (Esc)");verify.Text=T("Verify receipt…","核對收據…");summary.Text=T("Private summary…","私隱摘要…");stages.Text=T("Interrupted batches…","中斷收件…");detailsButton.Text=T("Status details","狀態詳情");
         matrix.Columns[0].Text=T("Role / file","來源／檔案");matrix.Columns[1].Text=T("Result","結果");matrix.Columns[2].Text=T("Details","詳細資料");
     }
     void EditProfile(){
@@ -120,7 +130,7 @@ class Window : Form
     }
     void InvalidatePreview(){token=null;matrix.Items.Clear();status.Text=T("Inputs changed. Preview again before receiving.","輸入已變更，收件前請再預覽。");SetBusy(false);}
     void SetBusy(bool b){
-        busy=b;pick.Enabled=clear.Enabled=chooseProfile.Enabled=editProfile.Enabled=legacy.Enabled=previousButton.Enabled=clearHistory.Enabled=language.Enabled=verify.Enabled=summary.Enabled=archives.Enabled=!b;
+        busy=b;pick.Enabled=clear.Enabled=chooseProfile.Enabled=editProfile.Enabled=legacy.Enabled=previousButton.Enabled=clearHistory.Enabled=language.Enabled=theme.Enabled=verify.Enabled=summary.Enabled=stages.Enabled=archives.Enabled=!b;
         required.Enabled=!b&&profile==null;date.Enabled=role.Enabled=map.Enabled=unmap.Enabled=!b&&profile!=null;previousInfo.Enabled=!b;
         preview.Enabled=!b&&(archives.Items.Count>0||profile!=null);receive.Enabled=!b&&token!=null;cancel.Enabled=b;
     }
@@ -128,7 +138,8 @@ class Window : Form
     class Result{public int Code;public string Out,Err;}
     Task<Result> Execute(List<string> args){
         var pi=new ProcessStartInfo{FileName=engine,Arguments=String.Join(" ",args.Select(Quote)),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
-        return Task.Run(()=>{using(var p=Process.Start(pi)){running=p;try{var o=p.StandardOutput.ReadToEndAsync();var e=p.StandardError.ReadToEndAsync();p.WaitForExit();Task.WaitAll(o,e);return new Result{Code=p.ExitCode,Out=o.Result,Err=e.Result};}finally{running=null;}}});
+        cancelRequested=false;
+        return Task.Run(()=>{using(var p=Process.Start(pi)){running=p;try{if(cancelRequested&&!p.HasExited)p.Kill();var o=p.StandardOutput.ReadToEndAsync();var e=p.StandardError.ReadToEndAsync();p.WaitForExit();Task.WaitAll(o,e);return new Result{Code=p.ExitCode,Out=o.Result,Err=e.Result};}finally{running=null;}}});
     }
     Task<Result> Engine(string command,string dest){
         var args=new List<string>{command,"--json"};
@@ -137,14 +148,25 @@ class Window : Form
             foreach(ArchiveEntry p in archives.Items){string r;if(mapping.TryGetValue(p.Path,out r))args.AddRange(new[]{"--map",r,p.Path});}
         }else foreach(string r in required.Lines.Where(x=>!String.IsNullOrWhiteSpace(x)))args.AddRange(new[]{"--require",r.Trim()});
         if(prior!=null)args.AddRange(new[]{"--previous",prior});
-        if(dest!=null)args.AddRange(new[]{"--out",dest,"--confirm",token});
+        if(dest!=null)args.AddRange(new[]{"--out",dest,"--confirm",token,"--trusted-private-parent"});
         args.Add("--");foreach(ArchiveEntry p in archives.Items)if(profile==null||!mapping.ContainsKey(p.Path))args.Add(p.Path);
         return Execute(args);
     }
-    void Add(string first,string second,string third){matrix.Items.Add(new ListViewItem(new[]{first,second,third}));}
+    Color ResultColor(string value,bool darkMode){
+        if(value==T("Ready","合格"))return darkMode?Color.FromArgb(135,219,177):Color.FromArgb(30,112,62);
+        if(value==T("Blocked","不合格"))return darkMode?Color.FromArgb(255,173,142):Color.FromArgb(153,46,20);
+        return darkMode?Color.FromArgb(235,241,248):SystemColors.WindowText;
+    }
+    void Add(string first,string second,string third){var item=new ListViewItem(new[]{first,second,third});item.UseItemStyleForSubItems=false;item.SubItems[1].ForeColor=ResultColor(second,dark);matrix.Items.Add(item);}
     string Issue(string code){
-        if(!zh)return code;switch(code){
-            case "missing_role":return "來源漏交";case "duplicate_role":return "來源重複";case "unexpected_source":return "清單以外來源";case "ambiguous_role":return "來源不明";case "archive_name_date_mismatch":return "檔名／日期不符";case "unknown_role":return "未知來源 ID";default:return code;
+        switch(code){
+            case "missing_role":return T("Expected supplier missing","來源漏交");
+            case "duplicate_role":return T("Duplicate supplier","來源重複");
+            case "unexpected_source":return T("Unexpected supplier ZIP","清單以外來源");
+            case "ambiguous_role":return T("Ambiguous supplier assignment","來源不明");
+            case "archive_name_date_mismatch":return T("Archive name/date mismatch","檔名／日期不符");
+            case "unknown_role":return T("Unknown supplier ID","未知來源 ID");
+            default:return code;
         }
     }
     public async Task<bool> Preview(){
@@ -176,17 +198,51 @@ class Window : Form
         }catch(Exception e){status.Text=T("Preview failed: ","預覽失敗：")+e.Message;return false;}finally{SetBusy(false);}
     }
     public async Task<bool> Receive(string path){
-        SetBusy(true);status.Text=T("Rechecking inputs, staging and verifying outputs…","正在重核資料、暫存及核實輸出…");
-        try{var r=await Engine("receive",path);if(r.Code!=0)throw new Exception(String.IsNullOrWhiteSpace(r.Err)?T("Batch blocked/stopped; any stage is incomplete, no receipt success.","收件拒絕／已停止；暫存不是完成。"):r.Err.Trim());status.Text=T("Received and verified: ","收件及核對完成：")+path;return true;}
+        lastDestination=path;SetBusy(true);status.Text=T("Rechecking inputs, staging and verifying outputs…","正在重核資料、暫存及核實輸出…");
+        try{var r=await Engine("receive",path);if(r.Code!=0)throw new Exception(String.IsNullOrWhiteSpace(r.Err)?T("Stopped or blocked; verify the chosen target if it exists. Inspect interrupted stages and re-preview before retrying.","已停止或拒絕；如已存在目標，先核對。檢視中斷暫存，再預覽重試。"):r.Err.Trim());status.Text=T("Received and verified: ","收件及核對完成：")+path;return true;}
         catch(Exception e){status.Text=T("Receive failed: ","收件失敗：")+e.Message;return false;}finally{token=null;SetBusy(false);}
     }
     async Task ReceiptAction(string action){
         using(var d=new OpenFileDialog{Filter="Receipt JSON (receipt.json)|receipt.json",FileName="receipt.json"}){
             if(d.ShowDialog(this)!=DialogResult.OK)return;SetBusy(true);
-            try{var r=await Execute(new List<string>{action,"--receipt",d.FileName});MessageBox.Show(this,r.Code==0?r.Out:r.Err,T("Receipt result","收據結果"));}
+            try{var r=await Execute(new List<string>{action,"--receipt",d.FileName});ShowText(T("Receipt result","收據結果"),r.Code==0?r.Out:r.Err);}
             catch(Exception e){MessageBox.Show(this,e.Message);}finally{SetBusy(false);}
         }
     }
+    void ApplyTheme(){
+        if(SystemInformation.HighContrast){dark=false;}
+        Color bg=dark?Color.FromArgb(29,35,44):SystemColors.Control;
+        Color fg=dark?Color.FromArgb(236,241,247):SystemColors.ControlText;
+        Color field=dark?Color.FromArgb(41,49,61):SystemColors.Window;
+        Color border=dark?Color.FromArgb(99,119,144):SystemColors.ControlDark;
+        Action<Control> paint=null;paint=c=>{
+            c.ForeColor=fg;c.BackColor=bg;
+            if(c is TextBox||c is ListBox||c is ListView){c.BackColor=field;c.ForeColor=dark?fg:SystemColors.WindowText;}
+            if(c is Button){var b=(Button)c;b.FlatStyle=dark?FlatStyle.Flat:FlatStyle.Standard;b.FlatAppearance.BorderColor=border;b.UseVisualStyleBackColor=!dark;b.BackColor=dark?Color.FromArgb(52,64,81):SystemColors.Control;}
+            if(c is DateTimePicker){var dt=(DateTimePicker)c;dt.CalendarForeColor=fg;dt.CalendarMonthBackground=field;}
+            foreach(Control child in c.Controls)paint(child);
+        };
+        paint(this);matrix.OwnerDraw=dark;foreach(ListViewItem i in matrix.Items)i.SubItems[1].ForeColor=ResultColor(i.SubItems[1].Text,dark);matrix.Invalidate();
+    }
+    void ShowText(string heading,string message){
+        using(var d=new Form{Text=heading,Size=new Size(760,460),StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=true}){
+            var box=new TextBox{Multiline=true,ScrollBars=ScrollBars.Both,WordWrap=true,ReadOnly=true,Dock=DockStyle.Fill,Text=message,Font=new Font("Segoe UI",10)};
+            if(dark){box.BackColor=Color.FromArgb(41,49,61);box.ForeColor=Color.FromArgb(236,241,247);}
+            d.Controls.Add(box);d.ShowDialog(this);
+        }
+    }
+    async Task StageAction(){
+        using(var d=new FolderBrowserDialog{Description=T("Choose the trusted local parent that contains interrupted batches","揀選曾中斷收件嘅本機私人上一級資料夾"),ShowNewFolderButton=false}){
+            if(lastDestination!=null){var p=Path.GetDirectoryName(lastDestination);if(Directory.Exists(p))d.SelectedPath=p;}
+            if(d.ShowDialog(this)!=DialogResult.OK)return;
+            SetBusy(true);
+            try{var r=await Execute(new List<string>{"stages","--parent",d.SelectedPath});ShowText(T("Interrupted batches – read-only","中斷收件 – 唯讀"),T("Never use an interrupted stage as a final batch. Re-preview the original ZIPs and retry into an unused private destination. Nothing is deleted here.\r\n\r\n","暫存並非正式收件。重新預覽原本 ZIP，再收件到未存在嘅私人新資料夾；此功能不會刪除任何檔案。\r\n\r\n")+(r.Code==0?r.Out:r.Err));}
+            catch(Exception e){ShowText(T("Stage inspection failed","檢視暫存失敗"),e.Message);}finally{SetBusy(false);}
+        }
+    }
+    public void SetTestTheme(bool value){dark=value;ApplyTheme();RefreshMode();}
+    public void SetTestSize(int width,int height){Size=new Size(width,height);PerformLayout();}
+    public bool LayoutButtonsAvailable(){return new[]{pick,chooseProfile,preview,receive,verify,summary,stages,detailsButton,language,theme}.All(b=>b.Visible&&b.Width>=40&&b.Height>=24&&b.Bounds.Width>0);}
     public void AddTestInput(string p){AddFiles(new[]{p});}
     public void SetTestProfile(string p){SetProfile(p);date.Value=new DateTime(2026,12,31);}
     public void SetTestLanguage(bool value){zh=value;RefreshMode();InvalidatePreview();}
@@ -199,17 +255,20 @@ static class Program
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         using(var form=new Window()){
             if(args.Length==0){Application.Run(form);return 0;}
-            bool legacy=args.Length==3&&args[0]=="--ui-smoke";
-            bool profile=args.Length==5&&args[0]=="--ui-profile-smoke";
-            bool render=args.Length>=3&&(args[0]=="--render-demo"||args[0]=="--render-profile");
+            bool legacy=args.Length==4&&args[0]=="--ui-smoke"&&args[3]=="--test-trusted-private-parent";
+            bool profile=args.Length==6&&args[0]=="--ui-profile-smoke"&&args[5]=="--test-trusted-private-parent";
+            bool render=args.Length>=3&&(args[0]=="--render-demo"||args[0]=="--render-profile"||args[0]=="--render-stable"||args[0]=="--render-receipt"&&args.Length==7&&args[5]=="--test-trusted-private-parent");
             if(!legacy&&!profile&&!render)return 2;
             var context=new ApplicationContext();int result=1;EventHandler start=null;
             start=async(s,e)=>{Application.Idle-=start;try{
                 if(render){form.Offscreen=true;form.ShowInTaskbar=false;form.StartPosition=FormStartPosition.Manual;form.Location=new Point(-28000,-28000);
+                    bool expectedReady=true;
                     if(args[0]=="--render-profile"){form.SetTestLanguage(true);form.SetTestProfile(args[1]);form.AddTestInput(args[2]);form.AddTestInput(args[3]);}
-                    else form.AddTestInput(args[1]);
-                    form.Show();bool ok=await form.Preview();if(ok){form.PerformLayout();using(var bm=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(bm,new Rectangle(0,0,bm.Width,bm.Height));using(var stream=new FileStream(args[args.Length-1],FileMode.CreateNew,FileAccess.Write,FileShare.None)){bm.Save(stream,System.Drawing.Imaging.ImageFormat.Png);}}result=0;}
-                }else if(profile){form.SetTestLanguage(true);form.SetTestProfile(args[1]);form.AddTestInput(args[2]);bool blocked=!await form.Preview()&&!form.CanReceive;form.AddTestInput(args[3]);bool ok=await form.Preview()&&form.CanReceive;result=blocked&&ok&&await form.Receive(args[4])?0:1;}
+                    else if(args[0]=="--render-stable"&&args.Length==9){form.SetTestLanguage(args[1]=="hk");form.SetTestTheme(args[2]=="dark");form.SetTestSize(Int32.Parse(args[3]),Int32.Parse(args[4]));form.SetTestProfile(args[5]);form.AddTestInput(args[6]);if(args[7]=="missing")expectedReady=false;else form.AddTestInput(args[7]);}
+                    else if(args[0]=="--render-receipt"){form.SetTestProfile(args[1]);form.AddTestInput(args[2]);form.AddTestInput(args[3]);}
+                    else if(args[0]=="--render-demo")form.AddTestInput(args[1]);else throw new Exception("Invalid render arguments");
+                    form.Show();bool ok=await form.Preview();if(ok&&args[0]=="--render-receipt")ok=await form.Receive(args[4]);if(ok==expectedReady&&form.LayoutButtonsAvailable()){form.PerformLayout();using(var bm=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(bm,new Rectangle(0,0,bm.Width,bm.Height));using(var stream=new FileStream(args[args.Length-1],FileMode.CreateNew,FileAccess.Write,FileShare.None)){bm.Save(stream,System.Drawing.Imaging.ImageFormat.Png);}}result=0;}
+                }else if(profile){form.SetTestLanguage(true);form.SetTestTheme(true);form.SetTestProfile(args[1]);form.AddTestInput(args[2]);bool blocked=!await form.Preview()&&!form.CanReceive;form.AddTestInput(args[3]);bool ok=await form.Preview()&&form.CanReceive;result=blocked&&ok&&await form.Receive(args[4])?0:1;}
                 else{form.AddTestInput(args[1]);bool valid=!form.CanReceive&&await form.Preview()&&form.CanReceive&&form.ResultsCount==2;form.ChangeTestRequirement();bool invalid=!form.CanReceive;
                     using(var again=new Window()){again.AddTestInput(args[1]);result=valid&&invalid&&await again.Preview()&&await again.Receive(args[2])?0:1;}
                 }

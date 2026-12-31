@@ -15,7 +15,7 @@ try {
   [IO.File]::WriteAllText((Join-Path $pwd '.local\metadata.json'),($m -join [Environment]::NewLine))
   python scripts/make_notices.py .local/metadata.json THIRD_PARTY_NOTICES.txt
   if($LASTEXITCODE){throw 'Notices failed'}
-  python scripts/package.py
+  if (Test-Path -LiteralPath '.git') { python scripts/package.py --assert-git-head } else { python scripts/package.py }
   if($LASTEXITCODE){throw 'Packaging failed'}
   python scripts/check_bundle.py
   if($LASTEXITCODE){throw 'Bundle verification failed'}

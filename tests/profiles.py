@@ -21,7 +21,7 @@ class Workflow(unittest.TestCase):
   p=self.profile("preview",*paths,date=date,extra=extra);self.assertEqual(p.returncode,code,(p.stdout,p.stderr))
   return json.loads(p.stdout)
  def receive(self,r,*paths,extra=(),out=None):
-  return self.profile("receive",*paths,extra=("--out",out or self.out,"--confirm",r["preview_token"],*extra))
+  return self.profile("receive",*paths,extra=("--trusted-private-parent","--out",out or self.out,"--confirm",r["preview_token"],*extra))
  def verify(self,receipt=None,code=0):
   p=self.call("verify","--receipt",receipt or self.out/"receipt.json");self.assertEqual(p.returncode,code,(p.stdout,p.stderr));return json.loads(p.stdout) if code==0 else None
  def blocked(self,*paths,**kw):

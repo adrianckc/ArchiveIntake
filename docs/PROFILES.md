@@ -28,3 +28,7 @@ CSV/TSV checks are opt-in by `header`: UTF-8 (optional BOM), exact decoded heade
 With `--previous`, comparing selected member hashes uses role and logical template basename (legacy uses filename as a hint); profile-match indicator helps identify different policies. `same_bytes` is not evidence of fraud or stale contents; it only indicates equality. The operator must choose the trusted historical record. Comparison accepts a standalone prior receipt without reading old outputs and does not authenticate the baseline.
 
 The preview digest includes current schema/tool version, policy digest, date, roster, selected members, source bytes and Windows ZoneId, plus prior receipt digest/comparison when provided. Editing meaningful profile/date/source/selection fields invalidates confirmation. It is not a credential or proof of human review. JSON tokens/receipts may contain identifying filenames, member paths and hashes. Private summary first verifies current receipt bytes and returns only counts, sizes and fixed labels.
+
+## v1.0 receiving migration
+
+The CLI requires `--trusted-private-parent` on receive; the desktop GUI collects the explicit private-local-parent confirmation. New receipts use schema 3 (with a matching transaction record), and previous schema-1/2 receipts remain readable. Prior preview tokens are tool-version bound and require a fresh preview.

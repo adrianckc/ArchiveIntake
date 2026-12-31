@@ -23,7 +23,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(c,expected,(o,e))
         return json.loads(o)
     def get(self,t,*src,need=None):
-        return self.cmd("receive",*(need if need is not None else self.need),"--out",self.out,"--confirm",t,"--",*src)
+        return self.cmd("receive","--trusted-private-parent",*(need if need is not None else self.need),"--out",self.out,"--confirm",t,"--",*src)
     def refuse(self,entries,reason=None,compression=zipfile.ZIP_STORED):
         archive(self.a,entries,compression)
         report=self.inspect(self.a,expected=3)

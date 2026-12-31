@@ -1,6 +1,6 @@
 [package]
 name = "archive-intake"
-version = "0.4.0"
+version = "1.0.0"
 edition = "2024"
 description = "Check incoming ZIP batches against a receiving checklist"
 license = "MIT OR Apache-2.0"

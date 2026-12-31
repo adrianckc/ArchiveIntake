@@ -4,6 +4,7 @@ mod jsoncheck;
 mod origin;
 mod profile;
 mod receipt;
+mod stage;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -13,13 +14,14 @@ use std::{
 };
 type R<T> = Result<T, String>;
 const MIB: usize = 1048576;
-const HELP: &str = "ArchiveIntake 0.4.0 Preview | Offline delivery receiving desk
+const HELP: &str = "ArchiveIntake 1.0.0 Stable | Offline delivery receiving desk
   archive-intake preview --require report.csv [--json] -- a.zip b.zip
   archive-intake preview --profile delivery.json --date 2026-12-31 [--previous receipt.json]
         [--map north PATH] [--map south PATH] [--json] -- [named.zip ...]
-  archive-intake receive (same options) --out NEW_FOLDER --confirm TOKEN -- [named.zip ...]
+  archive-intake receive (same options) --out NEW_FOLDER --confirm TOKEN --trusted-private-parent -- [named.zip ...]
   archive-intake verify --receipt receipt.json
   archive-intake summary --receipt receipt.json
+  archive-intake stages --parent PRIVATE_LOCAL_FOLDER
 Codes: 0 ready/received, 2 invalid usage, IO or confirmation, 3 refused.
 Exact basename rules, no implicit wildcard or actual sender authentication. Source
 role/date/profile and bytes bind preview. Original archives never overwritten.
@@ -201,9 +203,23 @@ fn validate_fs_path(p: &Path, missing_last: bool) -> R<PathBuf> {
     #[cfg(windows)]
     {
         use std::path::Prefix;
-        if !matches!(a.components().next(),Some(Component::Prefix(v)) if matches!(v.kind(),Prefix::Disk(_)))
-        {
-            return Err("local drive paths only".into());
+        let drive = match a.components().next() {
+            Some(Component::Prefix(v)) => match v.kind() {
+                Prefix::Disk(d) => d,
+                _ => return Err("local drive paths only".into()),
+            },
+            _ => return Err("local drive paths only".into()),
+        };
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetDriveTypeW(root: *const u16) -> u32;
+        }
+        let root = [drive as u16, b':' as u16, b'\\' as u16, 0];
+        let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+        if !matches!(kind, 2 | 3) {
+            return Err(
+                "fixed/removable local drive required; mapped network drive unsupported".into(),
+            );
         }
     }
     let mut cur = PathBuf::new();
@@ -256,10 +272,20 @@ fn run(args: Vec<String>) -> R<i32> {
         return Ok(0);
     }
     if args == ["--version"] {
-        println!("archive-intake {} Preview", env!("CARGO_PKG_VERSION"));
+        println!("archive-intake {} Stable", env!("CARGO_PKG_VERSION"));
         return Ok(0);
     }
     let cmd = &args[0];
+    if cmd == "stages" {
+        if args.len() != 3 || args[1] != "--parent" {
+            return Err("stages requires --parent PATH".into());
+        }
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&stage::inspect_parent(Path::new(&args[2]))?).unwrap()
+        );
+        return Ok(0);
+    }
     if matches!(cmd.as_str(), "verify" | "summary") {
         if args.len() != 3 || args[1] != "--receipt" {
             return Err("verify/summary requires --receipt PATH".into());
@@ -275,7 +301,7 @@ fn run(args: Vec<String>) -> R<i32> {
         return Ok(0);
     }
     if cmd != "preview" && cmd != "receive" {
-        return Err("expected preview, receive, verify or summary".into());
+        return Err("expected preview, receive, verify, summary or stages".into());
     }
     let mut it = args[1..].iter();
     let mut need = vec![];
@@ -283,6 +309,7 @@ fn run(args: Vec<String>) -> R<i32> {
     let mut maps = vec![];
     let mut dest = None;
     let mut confirm = None;
+    let mut private_parent = false;
     let mut machine = false;
     let mut pp = None;
     let mut date = None;
@@ -320,14 +347,15 @@ fn run(args: Vec<String>) -> R<i32> {
                 let p = it.next().ok_or("missing role ZIP path")?;
                 maps.push((id.clone(), p.clone()));
             }
+            "--trusted-private-parent" if !private_parent => private_parent = true,
             "--json" => machine = true,
             _ => return Err("unexpected argument; put automatic ZIP paths after --".into()),
         }
     }
-    if cmd == "preview" && (dest.is_some() || confirm.is_some())
-        || cmd == "receive" && (dest.is_none() || confirm.is_none())
+    if cmd == "preview" && (dest.is_some() || confirm.is_some() || private_parent)
+        || cmd == "receive" && (dest.is_none() || confirm.is_none() || !private_parent)
     {
-        return Err("preview writes nothing; receive requires --out and --confirm".into());
+        return Err("preview writes nothing; receive requires --out, --confirm and explicit --trusted-private-parent".into());
     }
     let profile = if let Some(p) = pp {
         if !need.is_empty() {
@@ -427,7 +455,7 @@ fn run(args: Vec<String>) -> R<i32> {
             }
             if ready {
                 println!(
-                    "Preview token: {token}\nNothing written. Repeat checklist, inputs and receipt options with receive --out NEW --confirm TOKEN."
+                    "Preview token: {token}\nNothing written. Repeat checklist, inputs and receipt options with receive --out NEW --confirm TOKEN --trusted-private-parent."
                 )
             } else {
                 println!("Batch blocked. Nothing written. Use --json for details.")

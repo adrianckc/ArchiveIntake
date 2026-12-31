@@ -9,5 +9,5 @@ for p in sorted(metadata["packages"],key=lambda d:d["name"]):
     if not notices:raise SystemExit("Missing notices: "+p["name"])
     lines += ["="*72,p["name"]+" "+p["version"]+" | "+str(p["license"]), "https://crates.io/crates/"+p["name"]+"/"+p["version"]]
     for n in notices:lines+=["",n.name,n.read_text(encoding="utf-8",errors="strict")]
-pathlib.Path(sys.argv[2]).write_text("\n".join(lines),encoding="utf-8")
+pathlib.Path(sys.argv[2]).write_text("\n".join(lines),encoding="utf-8",newline="\n")
 

@@ -42,7 +42,7 @@ def main():
   for i,row in enumerate(report["sources"]):
    actual={m["path"]:m["sha256"] for m in row["checklist"]["members"]}
    assert actual=={f"part{j}.txt":expected[(i,j)] for j in range(args.members)}
-  out=root/"received";_,metrics["runs"]["receive"]=invoke(exe,["receive",*base,"--out",out,"--confirm",report["preview_token"],"--",*paths])
+  out=root/"received";_,metrics["runs"]["receive"]=invoke(exe,["receive",*base,"--trusted-private-parent","--out",out,"--confirm",report["preview_token"],"--",*paths])
   verification,metrics["runs"]["verify"]=invoke(exe,["verify","--receipt",out/"receipt.json"]);assert verification["verified"]
   for (i,j),h in expected.items():
    with open(out/f"source-{i+1:03}"/f"part{j}.txt","rb") as f:assert hashlib.file_digest(f,"sha256").hexdigest()==h
