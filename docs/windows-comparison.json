@@ -1,0 +1,54 @@
+{
+  "fixture_count": 4,
+  "compressed_bytes": 957,
+  "expected": [
+    "ready",
+    "ready",
+    "missing",
+    "ambiguous"
+  ],
+  "platform": "Windows 11",
+  "tar": "bsdtar 3.8.9 - libarchive 3.8.9 zlib/1.2.13.1-motley liblzma/5.8.3 bz2lib/1.0.8 libzstd/1.5.7 cng/2.0 libb2/bundled ",
+  "warm_runs_each": 15,
+  "medians_ms": {
+    "bsdtar_plus_basename_check": 74.74,
+    "archive_intake_preview": 19.272
+  },
+  "samples_ms": {
+    "bsdtar_plus_basename_check": [
+      79.23,
+      72.726,
+      76.112,
+      74.74,
+      75.0,
+      70.914,
+      76.093,
+      75.852,
+      73.951,
+      75.877,
+      72.233,
+      72.722,
+      70.528,
+      72.96,
+      76.117
+    ],
+    "archive_intake_preview": [
+      20.609,
+      18.225,
+      17.937,
+      19.857,
+      18.655,
+      18.071,
+      20.926,
+      19.463,
+      19.875,
+      21.036,
+      19.272,
+      19.537,
+      18.264,
+      18.025,
+      17.995
+    ]
+  },
+  "boundary": "Warm tiny synthetic batch; baseline invokes tar four times vs one ArchiveIntake process and checks names only. No general speed or manual time-saving claim."
+}
